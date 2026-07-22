@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NodeShope — Product Manager</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" type="text/css" href="style.css" />
+</head>
+<body>
+
+<header>
+  <div class="logo">Node<span>Shope</span></div>
+  <div class="header-badge">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">Connecting...</span>
+  </div>
+</header>
+
+<div class="container">
+  <h1 class="page-title">Product <span>Manager</span></h1>
+  <p class="page-subtitle">// nodejs_shope · MySQL 127.0.0.1:3306</p>
+
+  <div class="stats-bar">
+    <div class="stat-card">
+      <div class="stat-label">Total Products</div>
+      <div class="stat-value" id="statTotal">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Total Value</div>
+      <div class="stat-value" id="statValue">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Low Stock</div>
+      <div class="stat-value" id="statLow">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Categories</div>
+      <div class="stat-value" id="statCats">—</div>
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <!-- FORM PANEL -->
+    <div class="form-panel">
+      <div class="form-panel-title">
+        <span id="formTitle">New Product</span>
+        <span class="mode-badge create" id="modeBadge">CREATE</span>
+      </div>
+
+      <div class="form-group">
+        <label>Product Name *</label>
+        <input type="text" id="fName" placeholder="e.g. Wireless Headphones" />
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea id="fDesc" placeholder="Brief product description..."></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Price ($) *</label>
+          <input type="number" id="fPrice" placeholder="0.00" min="0" step="0.01" />
+        </div>
+        <div class="form-group">
+          <label>Stock Qty</label>
+          <input type="number" id="fStock" placeholder="0" min="0" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Category</label>
+        <select id="fCategory">
+          <option value="">— Select Category —</option>
+          <option>Electronics</option>
+          <option>Clothing</option>
+          <option>Food & Beverage</option>
+          <option>Home & Garden</option>
+          <option>Sports</option>
+          <option>Books</option>
+          <option>Beauty</option>
+          <option>Drinks</option>
+          <option>Toys</option>
+          <option>Other</option>
+        </select>
+      </div>
+
+      <button class="btn btn-primary" onclick="submitForm()" id="submitBtn">
+        ＋ Create Product
+      </button>
+      <button class="btn btn-secondary" onclick="resetForm()" id="cancelBtn" style="display:none;">
+        ✕ Cancel Edit
+      </button>
+    </div>
+
+    <!-- TABLE PANEL -->
+    <div class="table-panel">
+      <div class="table-header">
+        <div class="table-title">Products</div>
+        <input class="search-input" type="text" id="searchInput"
+               placeholder="Search..." oninput="filterTable()" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Product</th>
+              <th>Price</th>
+              <th>Stock</th>
+              <th>Category</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr class="loading-row"><td colspan="6">⟳ Loading products...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div class="modal-overlay" id="deleteModal">
+  <div class="modal">
+    <h3>Delete Product?</h3>
+    <p id="deleteModalText">This action cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" style="width:auto" onclick="closeDeleteModal()">Cancel</button>
+      <button class="btn btn-danger btn-icon" onclick="confirmDelete()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script>
+  const API = 'http://localhost:3001/api';
+  let products = [];
+  let editingId = null;
+  let deletingId = null;
+
+  // ── API calls ──────────────────────────────────────────────
+
+  async function fetchProducts() {
+    try {
+      const res = await fetch(`${API}/products`);
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      products = json.data;
+      renderTable(products);
+      updateStats(products);
+      setConnected(true);
+    } catch (e) {
+      setConnected(false);
+      showToast('Cannot reach API. Is server.js running?', 'error');
+      document.getElementById('tableBody').innerHTML =
+        `<tr class="loading-row"><td colspan="6">⚠ API offline — run: node server.js</td></tr>`;
+    }
+  }
+
+  async function submitForm() {
+    const name = document.getElementById('fName').value.trim();
+    const description = document.getElementById('fDesc').value.trim();
+    const price = parseFloat(document.getElementById('fPrice').value) || 0;
+    const stock = parseInt(document.getElementById('fStock').value) || 0;
+    const category = document.getElementById('fCategory').value;
+
+    if (!name) { showToast('Product name is required', 'error'); return; }
+
+    const payload = { name, description, price, stock, category };
+    const btn = document.getElementById('submitBtn');
+    btn.textContent = editingId ? '⟳ Saving...' : '⟳ Creating...';
+    btn.disabled = true;
+
+    console.log("name ==>", name);
+    console.log("description ==>", description);
+    console.log("price ==>", price);
+    console.log("stock ==>", stock);
+    console.log("category ==>", category);
+    
+    try {
+      const url = editingId ? `${API}/products/${editingId}` : `${API}/products`;
+      const method = editingId ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      showToast(editingId ? '✓ Product updated' : '✓ Product created', 'success');
+      resetForm();
+      fetchProducts();
+    } catch (e) {
+      showToast(e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = editingId ? '✓ Save Changes' : '＋ Create Product';
+    }
+  }
+
+  function editProduct(id) {
+    const p = products.find(x => x.id === id);
+    if (!p) return;
+    editingId = id;
+    document.getElementById('fName').value = p.name;
+    document.getElementById('fDesc').value = p.description || '';
+    document.getElementById('fPrice').value = p.price;
+    document.getElementById('fStock').value = p.stock;
+    document.getElementById('fCategory').value = p.category || '';
+    document.getElementById('formTitle').textContent = 'Edit Product';
+    document.getElementById('modeBadge').textContent = 'EDIT';
+    document.getElementById('modeBadge').className = 'mode-badge edit';
+    document.getElementById('submitBtn').textContent = '✓ Save Changes';
+    document.getElementById('cancelBtn').style.display = 'block';
+    document.querySelector('.form-panel').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function resetForm() {
+    editingId = null;
+    ['fName','fDesc','fPrice','fStock'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('fCategory').value = '';
+    document.getElementById('formTitle').textContent = 'New Product';
+    document.getElementById('modeBadge').textContent = 'CREATE';
+    document.getElementById('modeBadge').className = 'mode-badge create';
+    document.getElementById('submitBtn').textContent = '＋ Create Product';
+    document.getElementById('cancelBtn').style.display = 'none';
+  }
+
+  function openDeleteModal(id) {
+    deletingId = id;
+    const p = products.find(x => x.id === id);
+    document.getElementById('deleteModalText').textContent =
+      `"${p?.name}" will be permanently removed.`;
+    document.getElementById('deleteModal').classList.add('show');
+  }
+  function closeDeleteModal() {
+    deletingId = null;
+    document.getElementById('deleteModal').classList.remove('show');
+  }
+
+  async function confirmDelete() {
+    if (!deletingId) return;
+    try {
+      const res = await fetch(`${API}/products/${deletingId}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      showToast('✓ Product deleted', 'success');
+      closeDeleteModal();
+      fetchProducts();
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
+  }
+
+  // ── Render ─────────────────────────────────────────────────
+
+  function renderTable(data) {
+    const tbody = document.getElementById('tableBody');
+    if (!data.length) {
+      tbody.innerHTML = `
+        <tr><td colspan="6">
+          <div class="empty-state">
+            <div class="icon">📦</div>
+            <p>No products yet. Add one with the form.</p>
+          </div>
+        </td></tr>`;
+      return;
+    }
+    tbody.innerHTML = data.map(p => {
+      const stockClass = p.stock === 0 ? 'stock-out' : p.stock < 5 ? 'stock-low' : 'stock-ok';
+      const stockLabel = p.stock === 0 ? 'Out' : p.stock < 5 ? 'Low' : p.stock;
+      return `
+      <tr>
+        <td><span class="id-chip">#${p.id}</span></td>
+        <td>
+          <div class="product-name">${esc(p.name)}</div>
+          <div class="product-desc">${esc(p.description || '—')}</div>
+        </td>
+        <td><span class="price-tag">$${parseFloat(p.price).toFixed(2)}</span></td>
+        <td><span class="stock-badge ${stockClass}">${stockLabel}</span></td>
+        <td>${p.category ? `<span class="category-tag">${esc(p.category)}</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>
+        <td>
+          <div class="actions">
+            <button class="btn-icon btn-edit" onclick="editProduct(${p.id})">Edit</button>
+            <button class="btn-icon btn-delete" onclick="openDeleteModal(${p.id})">Del</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function updateStats(data) {
+    document.getElementById('statTotal').textContent = data.length;
+    const totalVal = data.reduce((s, p) => s + (p.price * p.stock), 0);
+    document.getElementById('statValue').textContent = '$' + totalVal.toFixed(0);
+    document.getElementById('statLow').textContent = data.filter(p => p.stock < 5).length;
+    const cats = new Set(data.map(p => p.category).filter(Boolean));
+    document.getElementById('statCats').textContent = cats.size;
+  }
+
+  function filterTable() {
+    const q = document.getElementById('searchInput').value.toLowerCase();
+    const filtered = products.filter(p =>
+      p.name.toLowerCase().includes(q) ||
+      (p.description || '').toLowerCase().includes(q) ||
+      (p.category || '').toLowerCase().includes(q)
+    );
+    renderTable(filtered);
+  }
+
+  function setConnected(ok) {
+    const dot = document.getElementById('statusDot');
+    const txt = document.getElementById('statusText');
+    dot.className = 'status-dot' + (ok ? ' connected' : '');
+    txt.textContent = ok ? 'API Connected' : 'API Offline';
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function showToast(msg, type = 'success') {
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span class="toast-icon">${type === 'success' ? '✓' : '⚠'}</span> ${msg}`;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  // close modal on overlay click
+  document.getElementById('deleteModal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeDeleteModal();
+  });
+
+  // Init
+  fetchProducts();
+  setInterval(fetchProducts, 30000); // auto-refresh every 30s
+</script>
+</body>
+</html>
